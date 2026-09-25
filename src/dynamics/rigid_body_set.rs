@@ -74,11 +74,21 @@ pub struct RigidBodySet {
     // Could we avoid this?
     pub(crate) bodies: Arena<RigidBody>,
     pub(crate) modified_bodies: ModifiedRigidBodies,
-    #[cfg_attr(feature = "serde-serialize", serde(skip))]
+    // Not `RigidBody::default()`, which is dynamic: contacts with parentless colliders would
+    // solve differently in a deserialized set.
+    #[cfg_attr(
+        feature = "serde-serialize",
+        serde(skip, default = "RigidBodySet::default_fixed_body")
+    )]
     pub(crate) default_fixed: RigidBody,
 }
 
 impl RigidBodySet {
+    /// What contacts with parentless colliders are solved against.
+    fn default_fixed_body() -> RigidBody {
+        RigidBodyBuilder::fixed().build()
+    }
+
     /// Creates a new empty collection of rigid bodies.
     ///
     /// Call this once when setting up your physics world. The collection will
@@ -87,7 +97,7 @@ impl RigidBodySet {
         RigidBodySet {
             bodies: Arena::new(),
             modified_bodies: ModifiedObjects::default(),
-            default_fixed: RigidBodyBuilder::fixed().build(),
+            default_fixed: Self::default_fixed_body(),
         }
     }
 
@@ -106,7 +116,7 @@ impl RigidBodySet {
         RigidBodySet {
             bodies: Arena::with_capacity(capacity),
             modified_bodies: ModifiedRigidBodies::with_capacity(capacity),
-            default_fixed: RigidBodyBuilder::fixed().build(),
+            default_fixed: Self::default_fixed_body(),
         }
     }
 
@@ -401,6 +411,17 @@ impl RigidBodySet {
             modified_bodies.push_unchecked(RigidBodyHandle(h), b);
             (RigidBodyHandle(h), b)
         })
+    }
+
+    /// Iterates over all rigid-bodies with mutable access, without marking any of them as modified.
+    ///
+    /// Only for changes the physics pipeline doesn't need to know about, like `user_data`:
+    /// anything else changed this way is not taken into account. Unlike [`Self::iter_mut`], this
+    /// leaves the modified set as it was, so it doesn't change what the next step does.
+    pub fn iter_mut_untracked(
+        &mut self,
+    ) -> impl Iterator<Item = (RigidBodyHandle, &mut RigidBody)> {
+        self.bodies.iter_mut().map(|(h, b)| (RigidBodyHandle(h), b))
     }
 
     /// Updates the positions of all colliders attached to bodies that have moved.
