@@ -594,7 +594,11 @@ impl Multibody {
 
         self.augmented_mass_indices.clear();
 
-        if self.coriolis_v.len() != self.links.len() {
+        // Every entry is sized by `ndofs`, so all of them are rebuilt when it changes, not just
+        // the ones for new links. They're recomputed from scratch below anyway.
+        if self.coriolis_v.len() != self.links.len() || self.i_coriolis_dt.ncols() != self.ndofs {
+            self.coriolis_v.clear();
+            self.coriolis_w.clear();
             self.coriolis_v.resize(
                 self.links.len(),
                 OMatrix::<Real, Dim, Dyn>::zeros(self.ndofs),
