@@ -1,5 +1,8 @@
 use super::TOIEntry;
-use crate::dynamics::{IntegrationParameters, IslandManager, RigidBodyHandle, RigidBodySet};
+use crate::dynamics::{
+    ImpulseJointSet, IntegrationParameters, IslandManager, MultibodyJointSet, RigidBodyHandle,
+    RigidBodySet,
+};
 use crate::geometry::{BroadPhaseBvh, ColliderParent, ColliderSet, CollisionEvent, NarrowPhase};
 use crate::math::Real;
 use crate::parry::utils::SortedPair;
@@ -116,6 +119,8 @@ impl CCDSolver {
         colliders: &ColliderSet,
         broad_phase: &mut BroadPhaseBvh,
         narrow_phase: &NarrowPhase,
+        impulse_joints: &ImpulseJointSet,
+        multibody_joints: &MultibodyJointSet,
     ) -> Option<Real> {
         // Update the query pipeline with the colliders’ predicted positions.
         for (handle, co) in colliders.iter_enabled() {
@@ -192,8 +197,8 @@ impl CCDSolver {
                             if bh1 == bh2                                                       // Ignore self-intersection.
                                     || (co1.is_sensor() || co2.is_sensor())                         // Ignore sensors.
                                     || !co1.flags.collision_groups.test(co2.flags.collision_groups) // Apply collision groups.
-                                    || !co1.flags.solver_groups.test(co2.flags.solver_groups)
-                            // Apply solver groups.
+                                    || !co1.flags.solver_groups.test(co2.flags.solver_groups)       // Apply solver groups.
+                                    || contacts_disabled_by_joints(bh1, bh2, impulse_joints, multibody_joints)
                             {
                                 continue;
                             }
@@ -241,6 +246,8 @@ impl CCDSolver {
         colliders: &ColliderSet,
         broad_phase: &mut BroadPhaseBvh,
         narrow_phase: &NarrowPhase,
+        impulse_joints: &ImpulseJointSet,
+        multibody_joints: &MultibodyJointSet,
         events: &dyn EventHandler,
     ) -> PredictedImpacts {
         let dt = params.dt;
@@ -317,9 +324,15 @@ impl CCDSolver {
                             let bh1 = co1.parent.map(|p| p.handle);
                             let bh2 = co2.parent.map(|p| p.handle);
 
-                            // Ignore self-intersections and apply groups filter.
+                            // Ignore self-intersections and apply groups and joints filters.
                             if bh1 == bh2
                                 || !co1.flags.collision_groups.test(co2.flags.collision_groups)
+                                || contacts_disabled_by_joints(
+                                    bh1,
+                                    bh2,
+                                    impulse_joints,
+                                    multibody_joints,
+                                )
                             {
                                 continue;
                             }
@@ -436,8 +449,11 @@ impl CCDSolver {
                     let bh1 = co1.parent.map(|p| p.handle);
                     let bh2 = co2.parent.map(|p| p.handle);
 
-                    // Ignore self-intersection and apply groups filter.
-                    if bh1 == bh2 || !co1.flags.collision_groups.test(co2.flags.collision_groups) {
+                    // Ignore self-intersection and apply groups and joints filters.
+                    if bh1 == bh2
+                        || !co1.flags.collision_groups.test(co2.flags.collision_groups)
+                        || contacts_disabled_by_joints(bh1, bh2, impulse_joints, multibody_joints)
+                    {
                         continue;
                     }
 
@@ -564,4 +580,41 @@ impl CCDSolver {
 
         PredictedImpacts::Impacts(frozen)
     }
+}
+
+/// Whether a joint between these bodies turns their contacts off, as the narrow phase filters
+/// them: CCD must not stop a body at an impact the narrow phase will never resolve (it would
+/// stay stuck there, keeping its velocity, every step).
+fn contacts_disabled_by_joints(
+    bh1: Option<RigidBodyHandle>,
+    bh2: Option<RigidBodyHandle>,
+    impulse_joints: &ImpulseJointSet,
+    multibody_joints: &MultibodyJointSet,
+) -> bool {
+    let (Some(bh1), Some(bh2)) = (bh1, bh2) else {
+        return false;
+    };
+    if impulse_joints
+        .joints_between(bh1, bh2)
+        .any(|(_, joint)| !joint.data.contacts_enabled)
+    {
+        return true;
+    }
+    let link1 = multibody_joints.rigid_body_link(bh1);
+    let link2 = multibody_joints.rigid_body_link(bh2);
+    if let (Some(link1), Some(link2)) = (link1, link2) {
+        if link1.multibody == link2.multibody {
+            if let Some(mb) = multibody_joints.get_multibody(link1.multibody) {
+                if !mb.self_contacts_enabled() {
+                    return true;
+                }
+            }
+            if let Some((_, _, mb_link)) = multibody_joints.joint_between(bh1, bh2) {
+                if !mb_link.joint.data.contacts_enabled {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
