@@ -1229,4 +1229,51 @@ mod test {
             &event_handler,
         );
     }
+
+    /// More bodies fall asleep at once than one step extracts, so some stay queued for the next.
+    #[test]
+    fn disabling_a_body_queued_for_sleeping_doesnt_panic() {
+        let mut bodies = RigidBodySet::new();
+        let handles: Vec<_> = (0..1500)
+            .map(|_| {
+                let mut body = RigidBodyBuilder::dynamic().build();
+                body.activation_mut().time_until_sleep = 0.0;
+                bodies.insert(body)
+            })
+            .collect();
+        let mut pipeline = PhysicsPipeline::new();
+        let mut islands = IslandManager::new();
+        let mut broad_phase = BroadPhaseBvh::new();
+        let mut narrow_phase = NarrowPhase::new();
+        let mut colliders = ColliderSet::new();
+        let mut impulse_joints = ImpulseJointSet::new();
+        let mut multibody_joints = MultibodyJointSet::new();
+        let mut ccd_solver = CCDSolver::new();
+
+        let mut saw_queued = false;
+        for _ in 0..5 {
+            pipeline.step(
+                Vector::ZERO,
+                &IntegrationParameters::default(),
+                &mut islands,
+                &mut broad_phase,
+                &mut narrow_phase,
+                &mut bodies,
+                &mut colliders,
+                &mut impulse_joints,
+                &mut multibody_joints,
+                &mut ccd_solver,
+                &(),
+                &(),
+            );
+            let asleep = handles.iter().filter(|h| bodies[**h].is_sleeping()).count();
+            saw_queued |= asleep > 0 && asleep < handles.len();
+            for handle in &handles {
+                if !bodies[*handle].is_sleeping() && asleep > 0 {
+                    bodies[*handle].set_enabled(false);
+                }
+            }
+        }
+        assert!(saw_queued, "the test needs bodies left queued by a step");
+    }
 }
