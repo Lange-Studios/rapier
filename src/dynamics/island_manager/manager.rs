@@ -70,6 +70,8 @@ impl IslandManager {
         if let Some(body) = bodies.get_mut_internal(removed_handle) {
             body.ids.active_island_id = usize::MAX;
             body.ids.active_set_id = usize::MAX;
+            // It may still be in `traversal_candidates`; it no longer has an island to extract.
+            body.activation.sleep_root_state = SleepRootState::Unknown;
         }
 
         let swapped_handle = island.bodies.last().copied().unwrap_or(removed_handle);
