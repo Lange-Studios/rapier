@@ -371,6 +371,8 @@ impl PhysicsPipeline {
         colliders: &mut ColliderSet,
         broad_phase: &mut BroadPhaseBvh,
         narrow_phase: &NarrowPhase,
+        impulse_joints: &ImpulseJointSet,
+        multibody_joints: &MultibodyJointSet,
         ccd_solver: &mut CCDSolver,
         events: &dyn EventHandler,
     ) {
@@ -383,6 +385,8 @@ impl PhysicsPipeline {
             colliders,
             broad_phase,
             narrow_phase,
+            impulse_joints,
+            multibody_joints,
             events,
         );
         ccd_solver.clamp_motions(integration_parameters.dt, bodies, &impacts);
@@ -636,6 +640,8 @@ impl PhysicsPipeline {
                         colliders,
                         broad_phase,
                         narrow_phase,
+                        impulse_joints,
+                        multibody_joints,
                     )
                 } else {
                     None
@@ -706,6 +712,8 @@ impl PhysicsPipeline {
                         colliders,
                         broad_phase,
                         narrow_phase,
+                        impulse_joints,
+                        multibody_joints,
                         ccd_solver,
                         events,
                     );

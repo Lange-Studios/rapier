@@ -138,6 +138,17 @@ impl ColliderSet {
         })
     }
 
+    /// Iterates over all colliders with mutable access, without marking any of them as modified.
+    ///
+    /// Only for changes the physics pipeline doesn't need to know about, like `user_data`:
+    /// anything else changed this way is not taken into account. Unlike [`Self::iter_mut`], this
+    /// leaves the modified set as it was, so it doesn't change what the next step does.
+    pub fn iter_mut_untracked(&mut self) -> impl Iterator<Item = (ColliderHandle, &mut Collider)> {
+        self.colliders
+            .iter_mut()
+            .map(|(h, co)| (ColliderHandle(h), co))
+    }
+
     /// Iterates over only the enabled colliders with mutable access.
     #[cfg(not(feature = "dev-remove-slow-accessors"))]
     pub fn iter_enabled_mut(&mut self) -> impl Iterator<Item = (ColliderHandle, &mut Collider)> {

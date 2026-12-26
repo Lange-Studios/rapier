@@ -1108,8 +1108,9 @@ impl NarrowPhase {
             }
 
             let active_events = co1.flags.active_events | co2.flags.active_events;
+            let has_any_active_contact = pair.has_any_active_contact();
 
-            if pair.has_any_active_contact()
+            if has_any_active_contact
                 && active_events.contains(ActiveEvents::ACTIVE_COLLISION_EVENTS)
             {
                 pair.emit_active_event(bodies, colliders, events);
@@ -1120,7 +1121,6 @@ impl NarrowPhase {
              *  - Emit event (if applicable).
              *  - Notify the island manager to potentially wake up the bodies.
              */
-            let has_any_active_contact = pair.has_any_active_contact();
             if has_any_active_contact != had_any_active_contact {
                 if active_events.contains(ActiveEvents::COLLISION_EVENTS) {
                     if has_any_active_contact {

@@ -243,9 +243,14 @@ impl MultibodyJointSet {
                 for multibody in multibodies {
                     if multibody.num_links() == 1 {
                         // We don’t have any multibody_joint attached to this body, remove it.
+                        // Its mapping goes too: it would point at the multibody we just removed,
+                        // so removing it again, or attaching a new joint to it, would panic.
                         let isolated_link = multibody.link(0).unwrap();
-                        let isolated_graph_id =
-                            self.rb2mb.get(isolated_link.rigid_body.0).unwrap().graph_id;
+                        let isolated_graph_id = self
+                            .rb2mb
+                            .remove(isolated_link.rigid_body.0, Default::default())
+                            .unwrap()
+                            .graph_id;
                         if let Some(other) = self.connectivity_graph.remove_node(isolated_graph_id)
                         {
                             self.rb2mb.get_mut(other.0).unwrap().graph_id = isolated_graph_id;
@@ -484,3 +489,86 @@ impl std::ops::Index<MultibodyIndex> for MultibodyJointSet {
 //         &self.multibodies[index.0]
 //     }
 // }
+
+#[cfg(test)]
+mod test {
+    #[cfg(feature = "dim3")]
+    use crate::math::Vector;
+    use crate::prelude::*;
+
+    fn joint() -> RevoluteJoint {
+        #[cfg(feature = "dim2")]
+        return RevoluteJoint::new();
+        #[cfg(feature = "dim3")]
+        return RevoluteJoint::new(Vector::X);
+    }
+
+    #[test]
+    fn removing_a_body_then_its_joint_leaves_nothing_stale() {
+        let mut bodies = RigidBodySet::new();
+        let mut colliders = ColliderSet::new();
+        let mut impulse_joints = ImpulseJointSet::new();
+        let mut multibody_joints = MultibodyJointSet::new();
+        let mut islands = IslandManager::new();
+
+        let a = bodies.insert(RigidBodyBuilder::dynamic());
+        let b = bodies.insert(RigidBodyBuilder::dynamic());
+        let handle = multibody_joints.insert(a, b, joint(), true).unwrap();
+
+        // Removing the body removes its joint too, and whoever tracks the joint separately (like
+        // bevy_rapier) then removes it again.
+        bodies.remove(
+            b,
+            &mut islands,
+            &mut colliders,
+            &mut impulse_joints,
+            &mut multibody_joints,
+            true,
+        );
+        multibody_joints.remove(handle, true);
+
+        assert!(multibody_joints.rigid_body_link(a).is_none());
+        assert!(multibody_joints.rigid_body_link(b).is_none());
+
+        // The body that's left can be jointed again.
+        let c = bodies.insert(RigidBodyBuilder::dynamic());
+        let handle = multibody_joints.insert(a, c, joint(), true).unwrap();
+        assert_eq!(multibody_joints.get(handle).unwrap().0.num_links(), 2);
+    }
+
+    #[test]
+    fn stepping_after_a_multibody_grows() {
+        let mut pipeline = PhysicsPipeline::new();
+        let parameters = IntegrationParameters::default();
+        let mut islands = IslandManager::new();
+        let mut broad_phase = BroadPhaseBvh::new();
+        let mut narrow_phase = NarrowPhase::new();
+        let mut bodies = RigidBodySet::new();
+        let mut colliders = ColliderSet::new();
+        let mut impulse_joints = ImpulseJointSet::new();
+        let mut multibody_joints = MultibodyJointSet::new();
+        let mut ccd_solver = CCDSolver::new();
+
+        let root = bodies.insert(RigidBodyBuilder::dynamic());
+
+        for _ in 0..3 {
+            let link = bodies.insert(RigidBodyBuilder::dynamic());
+            multibody_joints.insert(root, link, joint(), true).unwrap();
+
+            pipeline.step(
+                Vector::ZERO,
+                &parameters,
+                &mut islands,
+                &mut broad_phase,
+                &mut narrow_phase,
+                &mut bodies,
+                &mut colliders,
+                &mut impulse_joints,
+                &mut multibody_joints,
+                &mut ccd_solver,
+                &(),
+                &(),
+            );
+        }
+    }
+}

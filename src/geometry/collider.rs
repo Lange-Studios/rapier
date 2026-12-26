@@ -531,6 +531,15 @@ impl Collider {
         self.shape = shape;
     }
 
+    /// Replaces the shape without recording a change, unlike [`Self::set_shape`]: nothing derived
+    /// from it (mass properties, broad-phase bounds, contacts) is updated, and the next step
+    /// behaves exactly as if the old shape were still there. Only for swapping in an *identical*
+    /// shape, e.g. to share one allocation between copies of a world, or to fill in shapes left out
+    /// of a serialized world.
+    pub fn set_shape_untracked(&mut self, shape: SharedShape) {
+        self.shape = shape;
+    }
+
     /// Returns the shape as a `SharedShape` (reference-counted shape).
     ///
     /// Use `shape()` for the trait object, this for the concrete type.
